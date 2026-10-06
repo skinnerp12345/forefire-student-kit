@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ffkit"
+version = "0.1.0"
+description = "Run the ForeFire wildland fire model on LANDFIRE fuels with a prescribed wind"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+dependencies = [
+  "numpy",
+  "matplotlib",
+  "netCDF4",
+  "pyproj",
+  "rasterio",
+  "pyyaml",
+  "requests",
+]
+# pyforefire (ForeFire's Python bindings) is NOT listed: it is built from the
+# external/forefire submodule by tools/build_forefire_macos.sh.
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+ffkit-check = "ffkit.cli:check"
+ffkit-fetch = "ffkit.cli:fetch"
+ffkit-build = "ffkit.cli:build"
+ffkit-run = "ffkit.cli:run"
+ffkit-plot = "ffkit.cli:plot"
+ffkit-all = "ffkit.cli:all_steps"
+ffkit-compare = "ffkit.cli:compare"
+
+[tool.setuptools]
+packages = ["ffkit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,114 @@
+"""
+Step 01 (optional): download LANDFIRE data for a new area from the LANDFIRE
+Product Service (LFPS), https://lfps.usgs.gov.
+
+You only need this to run somewhere OTHER than the bundled example area
+(data/example_landfire/). LFPS is free but requires an email address with
+every request.
+
+How LFPS works (the same API the official rlandfire R package uses):
+  1. GET /api/job/submit?Email=...&Layer_List=a;b;c&Area_of_Interest=W S E N
+         &Output_Projection=<EPSG code>  ->  {"jobId": "..."}
+  2. GET /api/job/status?JobId=...  every few seconds until "status" contains
+         "Succeeded" (or "Failed"); the response then has "outputFile" (a URL)
+  3. download that .zip; it contains one multi-band GeoTIFF
+
+The layer list below reproduces the bundled example exactly (2020 topography,
+2024 fuels). Band order in the output GeoTIFF follows the layer order:
+    1 Elev  2 SlpD  3 Asp  4 FBFM40  5 CC  6 CH  7 CBH  8 CBD
+case_builder.py relies on band 1 = elevation and band 4 = FBFM40.
+"""
+import time
+import zipfile
+from pathlib import Path
+
+import pyproj
+import requests
+
+from . import ROOT
+
+API = "https://lfps.usgs.gov/api/job"
+TOPO_VERSION = "LF2020"
+FUEL_VERSION = "LF2024"
+
+
+def layer_list(fuel_version=FUEL_VERSION, topo_version=TOPO_VERSION):
+    topo = [f"{topo_version}_{x}" for x in ("Elev", "SlpD", "Asp")]
+    fuel = [f"{fuel_version}_{x}" for x in ("FBFM40", "CC", "CH", "CBH", "CBD")]
+    return ";".join(topo + fuel)
+
+
+def utm_epsg(lon, lat):
+    """EPSG code of the WGS84 UTM zone containing (lon, lat)."""
+    zone = int((lon + 180) // 6) + 1
+    return (32600 if lat >= 0 else 32700) + zone
+
+
+def aoi_bounds(lat, lon, size_km):
+    """Square box `size_km` on a side centred on (lat, lon), returned as
+    (W, S, E, N) in degrees. The box is built in UTM so it is size_km x
+    size_km in meters, then its corners are converted to lon/lat (taking the
+    outer envelope so the whole square is covered)."""
+    epsg = utm_epsg(lon, lat)
+    to_utm = pyproj.Transformer.from_crs("EPSG:4326", f"EPSG:{epsg}", always_xy=True)
+    to_ll = pyproj.Transformer.from_crs(f"EPSG:{epsg}", "EPSG:4326", always_xy=True)
+    cx, cy = to_utm.transform(lon, lat)
+    h = size_km * 500.0
+    corners = [to_ll.transform(cx + sx * h, cy + sy * h) for sx in (-1, 1) for sy in (-1, 1)]
+    lons, lats = zip(*corners)
+    return min(lons), min(lats), max(lons), max(lats)
+
+
+def fetch(lat, lon, size_km, email, tag, fuel_version=FUEL_VERSION,
+          poll_s=10, max_wait_s=1800):
+    """Submit, wait for, download and unzip one LFPS job.
+    Returns the path to data/landfire_<tag>/landfire_aoi.tif."""
+    if size_km > 100:
+        raise ValueError("size_km > 100 is far larger than ForeFire runs here need")
+    out_dir = ROOT / "data" / f"landfire_{tag}"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    W, S, E, N = aoi_bounds(lat, lon, size_km)
+    params = {
+        "Email": email,
+        "Layer_List": layer_list(fuel_version),
+        "Area_of_Interest": f"{W} {S} {E} {N}",
+        "Output_Projection": str(utm_epsg(lon, lat)),
+    }
+    print(f"submitting LFPS job: {size_km} km box at {lat:.4f}N {lon:.4f}E, "
+          f"EPSG:{params['Output_Projection']}")
+    r = requests.get(f"{API}/submit", params=params, timeout=60)
+    body = r.json()
+    if r.status_code != 200 or "jobId" not in body:
+        raise RuntimeError(f"LFPS submit failed ({r.status_code}): {body}")
+    job_id = body["jobId"]
+    print(f"  job id {job_id}")
+
+    t0 = time.time()
+    while True:
+        s = requests.get(f"{API}/status", params={"JobId": job_id}, timeout=60).json()
+        status = str(s.get("status", ""))
+        print(f"  [{time.time() - t0:5.0f} s] {status}")
+        if "Succeeded" in status:
+            url = s["outputFile"]
+            break
+        if "Failed" in status:
+            raise RuntimeError(f"LFPS job failed: {s.get('messages')}")
+        if time.time() - t0 > max_wait_s:
+            raise TimeoutError(f"LFPS job {job_id} not done after {max_wait_s} s; "
+                               f"check https://lfps.usgs.gov/api/job/status?JobId={job_id}")
+        time.sleep(poll_s)
+
+    zip_path = out_dir / "landfire_aoi.zip"
+    with requests.get(url, stream=True, timeout=300) as dl:
+        dl.raise_for_status()
+        with open(zip_path, "wb") as f:
+            for chunk in dl.iter_content(1 << 20):
+                f.write(chunk)
+    with zipfile.ZipFile(zip_path) as z:
+        tifs = [n for n in z.namelist() if n.lower().endswith(".tif")]
+        if len(tifs) != 1:
+            raise RuntimeError(f"expected one .tif in {zip_path}, found {tifs}")
+        target = out_dir / "landfire_aoi.tif"
+        target.write_bytes(z.read(tifs[0]))
+    print(f"wrote {target}")
+    return target

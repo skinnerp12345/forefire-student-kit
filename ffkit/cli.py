@@ -1,0 +1,110 @@
+"""
+Command-line entry points (installed by `pip install -e .`, see pyproject.toml).
+
+    ffkit-check                          verify the ForeFire install
+    ffkit-fetch --lat --lon --size-km --email --tag   download LANDFIRE data
+    ffkit-build CONFIG                   build cases/<case_name>/ from LANDFIRE
+    ffkit-run   CONFIG                   run ForeFire
+    ffkit-plot  CONFIG [--zoom]          draw the fire map
+    ffkit-all   CONFIG                   build + run + plot in one go
+    ffkit-compare MINE.json REF.json     compare two runs step by step
+
+Run any command with -h for help.
+"""
+import argparse
+import sys
+import warnings
+
+
+def _warning_format(message, category, filename, lineno, line=None):
+    return f"WARNING: {message}\n"
+
+
+warnings.formatwarning = _warning_format
+
+
+def _config_parser(description):
+    p = argparse.ArgumentParser(description=description)
+    p.add_argument("config", help="path to a run config YAML, e.g. config/example_run.yaml")
+    return p
+
+
+def check():
+    from .check import run_check
+    argparse.ArgumentParser(description="Verify the ForeFire install on a synthetic domain.").parse_args()
+    sys.exit(0 if run_check() else 1)
+
+
+def fetch():
+    from .landfire import FUEL_VERSION, fetch as do_fetch
+    p = argparse.ArgumentParser(description="Download LANDFIRE data for a square area from LFPS.")
+    p.add_argument("--lat", type=float, required=True, help="area centre latitude (deg N)")
+    p.add_argument("--lon", type=float, required=True, help="area centre longitude (deg E; negative in the US)")
+    p.add_argument("--size-km", type=float, required=True, help="side length of the square area (km)")
+    p.add_argument("--email", required=True, help="your email (required by LFPS)")
+    p.add_argument("--tag", required=True, help="short name; data goes to data/landfire_<tag>/")
+    p.add_argument("--fuel-version", default=FUEL_VERSION,
+                   help=f"LANDFIRE fuel version (default {FUEL_VERSION}, matching the fuel table)")
+    a = p.parse_args()
+    do_fetch(a.lat, a.lon, a.size_km, a.email, a.tag, fuel_version=a.fuel_version)
+
+
+def build():
+    from .case_builder import build_case
+    from .config import load_config
+    build_case(load_config(_config_parser("Build a ForeFire case from LANDFIRE.").parse_args().config))
+
+
+def run():
+    from .config import load_config
+    from .runner import run_case
+    summary = run_case(load_config(_config_parser("Run ForeFire for one case.").parse_args().config))
+    sys.exit(0 if summary["status"] == "CLEAN" else 2)
+
+
+def plot():
+    from .config import load_config
+    from .plotting import plot_case
+    p = _config_parser("Plot fuels, wind and fire perimeters for one case.")
+    p.add_argument("--zoom", action="store_true", help="zoom in on the burned area")
+    a = p.parse_args()
+    plot_case(load_config(a.config), zoom=a.zoom)
+
+
+def all_steps():
+    from .case_builder import build_case
+    from .config import load_config
+    from .plotting import plot_case
+    from .runner import run_case
+    cfg = load_config(_config_parser("Build, run and plot one case.").parse_args().config)
+    build_case(cfg)
+    summary = run_case(cfg)
+    plot_case(cfg)
+    plot_case(cfg, zoom=True)
+    sys.exit(0 if summary["status"] == "CLEAN" else 2)
+
+
+def compare():
+    import json
+    p = argparse.ArgumentParser(description="Compare two run_summary.json files step by step.")
+    p.add_argument("summary", help="your run, e.g. cases/example_25km/run_summary.json")
+    p.add_argument("reference", help="e.g. examples/reference_output/run_summary.json")
+    p.add_argument("--tol-pct", type=float, default=2.0, help="allowed burned-area difference (%%)")
+    p.add_argument("--tol-km", type=float, default=0.2, help="allowed head-run difference (km)")
+    a = p.parse_args()
+    mine = {s["t_s"]: s for s in json.load(open(a.summary))["steps"]}
+    ref = {s["t_s"]: s for s in json.load(open(a.reference))["steps"]}
+    ok = set(mine) == set(ref)
+    if not ok:
+        print(f"different output times: yours {sorted(mine)} vs reference {sorted(ref)}")
+    print(f"{'time':>6} {'area (ha)':>10} {'ref':>10} {'diff':>8} {'head (km)':>10} {'ref':>7} {'diff':>7}")
+    for t in sorted(set(mine) & set(ref)):
+        m, r = mine[t], ref[t]
+        da = (m["area_ha"] / r["area_ha"] - 1) * 100
+        dh = m["head_run_km"] - r["head_run_km"]
+        flag = "" if abs(da) <= a.tol_pct and abs(dh) <= a.tol_km else "  <-- outside tolerance"
+        ok &= not flag
+        print(f"{t / 3600:5.1f}h {m['area_ha']:10.1f} {r['area_ha']:10.1f} {da:+7.2f}% "
+              f"{m['head_run_km']:10.2f} {r['head_run_km']:7.2f} {dh:+7.2f}{flag}")
+    print("MATCH (within tolerance)" if ok else "DIFFERENT (see docs/07_outputs.md, 'Comparing runs')")
+    sys.exit(0 if ok else 1)

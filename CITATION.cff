@@ -1,0 +1,28 @@
+cff-version: 1.2.0
+message: >-
+  If you use this kit, please cite it and the ForeFire model it runs
+  (see external/forefire/CITATION.cff for ForeFire's own citation).
+title: "forefire-student-kit: ForeFire + LANDFIRE runs with prescribed wind"
+type: software
+authors:
+  - family-names: Skinner
+    given-names: Patrick
+license: GPL-3.0-or-later
+repository-code: "https://github.com/skinnerp12345/forefire-student-kit"
+version: 0.1.0
+date-released: 2026-10-06
+references:
+  - type: software
+    title: ForeFire
+    repository-code: "https://github.com/forefireAPI/forefire"
+  - type: report
+    title: "Standard fire behavior fuel models: a comprehensive set for use with Rothermel's surface fire spread model"
+    authors:
+      - family-names: Scott
+        given-names: Joe H.
+      - family-names: Burgan
+        given-names: Robert E.
+    year: 2005
+    institution:
+      name: USDA Forest Service, Rocky Mountain Research Station
+    number: RMRS-GTR-153

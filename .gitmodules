@@ -1,0 +1,3 @@
+[submodule "external/forefire"]
+	path = external/forefire
+	url = https://github.com/forefireAPI/forefire.git

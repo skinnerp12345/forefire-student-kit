@@ -1,0 +1,17 @@
+code,name,color
+91,NB1 Urban,#999999
+93,NB3 Agricultural,#cccccc
+98,NB8 Water,#4a90d9
+99,NB9 Bare ground,#d9c9a3
+101,GR1 short/sparse grass,#e8f0a0
+102,GR2 low-load grass,#c9dc6a
+103,GR3 coarse humid grass,#d9e884
+104,GR4 moderate-load grass,#b8cf4f
+121,GS1 grass-shrub (low),#a8c060
+122,GS2 grass-shrub (mod),#7a9c3f
+142,SH2 moderate-load shrub,#4a6b26
+147,SH7 dense shrub,#5c7a2e
+161,TU1 timber-grass-shrub,#2f5d2f
+183,TL3 conifer litter,#274d2a
+185,TL5 high-load conifer litter,#173318
+188,TL8 needle litter,#1f4020

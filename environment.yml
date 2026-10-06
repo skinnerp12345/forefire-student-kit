@@ -1,0 +1,28 @@
+# Conda environment for forefire-student-kit.
+# Create with:   conda env create -f environment.yml
+# Activate with: conda activate ffkit
+#
+# Everything comes from conda-forge so the C/C++ libraries ForeFire links
+# against (NetCDF) match the Python packages' architecture. Do NOT mix in
+# Homebrew NetCDF (see docs/01_install_forefire_macos.md).
+name: ffkit
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  # --- needed to compile ForeFire (external/forefire) ---
+  - cmake>=3.18
+  - libnetcdf
+  - netcdf-cxx4
+  - pybind11>=2.12
+  - scikit-build-core>=0.11
+  # --- used by the ffkit Python package ---
+  - numpy
+  - matplotlib
+  - netcdf4
+  - pyproj
+  - rasterio
+  - pyyaml
+  - requests
+  - pytest
