@@ -136,3 +136,52 @@ sometimes "work from one folder but not another".
   2°) this hardly matters; in steep terrain it would.
 - **Small input changes give ~1 % differences** in burned area
   ([05](05_forefire_parameters.md#sensitivity-how-much-do-small-changes-matter)).
+
+## Issue 7: wind cannot be changed during a run
+
+**Symptom.** Calling `ff.setDouble("windU", ...)` / `"windV"` between
+`goTo[]` steps has no effect: the run is identical to one with the original
+wind (tested: a west wind switched to a south wind after 30 min gave exactly
+the same perimeter).
+
+**Cause.** `loadData[]` turns the `windU`/`windV` parameters into constant
+data layers once (`DataBroker.cpp`); the propagation model then reads only
+those layers.
+
+**Kit's handling.** A `wind.schedule` is written into `data.nc` as 4-D
+(time, z, y, x) `windU`/`windV` variables, which ForeFire loads as
+time-varying layers and reads at every step (`ffkit/wind.py`,
+`schedule_layers`). Two quirks of those layers (`NCXYZTDataLayer.h`):
+
+- The time interpolation inside each slice interval is reversed (it returns
+  the next slice's value at the start of an interval). Slices are written
+  every 5 minutes, so the error is at most the wind change over 5 minutes.
+- The layer returns NaN in the outer half-cell of its grid. The grid uses
+  ~1 km cells, so only the outer ~500 m of the domain is affected.
+
+`tests/test_forefire_smoke.py::test_wind_schedule_turns_the_fire` checks
+that a scheduled wind change really turns the fire.
+
+## Issue 8: ForeFire occasionally crashes while merging fronts
+
+**Symptom.** A run stops partway with a segmentation fault (signal 11; exit
+code 139 from a shell). The last output reads like
+`error getting numFN from ... FireNode[...loc=(0,0,0);...t=inf;state=final]`
+and `last node from nowhere, returning no node in front - likely out of
+physical domain`, even though the fire is far from the domain edge. Seen once
+in 22 eight-hour runs: Ross fire sweep, factor 0.6, alpha 0.1, between 1.5 and 2 h.
+Runs with alpha 0.0 and 0.2 were fine.
+
+**Cause.** A bug in ForeFire's bookkeeping of front markers when parts of the
+front merge or split. It depends on the exact numbers: rerunning the same case
+crashes at the same place, but a tiny change to a numerical setting avoids it.
+For the case above, `spatialIncrement` 3 -> 2.9 and `perimeterResolution`
+10 -> 11 both finished cleanly and agreed within 1 % in final area (and with
+the crashed run up to the crash); `minSpeed` 0.009 -> 0.0089 still crashed.
+
+**Kit's handling.** `ffkit-run` no longer stops with an error: the summary gets
+status `CRASHED(signal 11)` and keeps the perimeters saved before the crash
+(`tests/test_runner.py`). `ffkit.sweep` retries a crashed run once with
+`perimeterResolution` + 1 m and records that in the `note` column of
+`sweep_results.csv`. For a single run, add the same 1 m to
+`forefire.perimeterResolution` in its config and run it again.

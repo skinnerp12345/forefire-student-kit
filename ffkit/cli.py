@@ -67,8 +67,14 @@ def plot():
     from .plotting import plot_case
     p = _config_parser("Plot fuels, wind and fire perimeters for one case.")
     p.add_argument("--zoom", action="store_true", help="zoom in on the burned area")
+    p.add_argument("--overlay", help="GeoJSON polygon(s) in lon/lat to draw on top, e.g. an "
+                   "observed fire perimeter; the map is saved as fire_map[_zoom]_overlay.png")
+    p.add_argument("--overlay-label", default="observed perimeter", help="legend text for --overlay")
+    p.add_argument("--no-overlay-stats", action="store_true",
+                   help="with --overlay: skip the overlap scores (output/overlay_stats.json)")
     a = p.parse_args()
-    plot_case(load_config(a.config), zoom=a.zoom)
+    plot_case(load_config(a.config), zoom=a.zoom, overlay=a.overlay, overlay_label=a.overlay_label,
+              overlay_stats=not a.no_overlay_stats)
 
 
 def all_steps():

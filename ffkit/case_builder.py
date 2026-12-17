@@ -13,12 +13,14 @@ Only Elev (altitude, m) and FBFM40 (fuel model code) are used by ForeFire here.
 """
 from datetime import datetime
 
+import netCDF4 as nc4
 import numpy as np
 import rasterio
 
 from . import config as cfgmod
 from . import fuels, geo
-from .forefire_io import FiretoNC
+from .forefire_io import FiretoNC, addFieldToNcFile
+from .wind import schedule_layers
 
 ELEV_BAND = 1
 FBFM40_BAND = 4
@@ -48,10 +50,17 @@ def build_case(cfg):
     elev = np.flipud(elev)
     fbfm40 = np.flipud(fbfm40)
 
+    domain = geo.read_domain(tif)
+
+    # Optional: replace roads/farmland/etc. in THIS case's fuel grid only.
+    fill_report = []
+    if cfg["fuel"].get("nonburnable_fill"):
+        fbfm40, fill_report = fuels.apply_nonburnable_fill(
+            fbfm40, cfg["fuel"]["nonburnable_fill"], domain["res_m"][0])
+
     codes = sorted(int(c) for c in np.unique(fbfm40))
     fuels.check_codes(codes)
 
-    domain = geo.read_domain(tif)
     W, S, E, N = domain["bbox_wsen"]
     start = parse_utc(cfg["run"]["start_time_utc"])
     # Simulation window: the requested run plus one hour of slack.
@@ -72,9 +81,16 @@ def build_case(cfg):
         "year": np.int32(start.year), "month": np.int32(start.month), "day": np.int32(start.day),
     }
     FiretoNC(str(out / "data.nc"), domain_props, param_props, fbfm40, elevation=elev)
+    if "schedule" in cfg["wind"]:
+        # Time-varying wind must live in data.nc (see the note in wind.py).
+        U, V = schedule_layers(cfg["wind"]["schedule"], window_s, domain["Lx"], domain["Ly"])
+        with nc4.Dataset(str(out / "data.nc"), "a") as ncfile:
+            addFieldToNcFile(ncfile, U, "windU", "data", "f4")
+            addFieldToNcFile(ncfile, V, "windV", "data", "f4")
     fuels.write_case_fuel_table(out / "fuels.csv", cfg["fuel"].get("dead_fuel_moisture"))
 
     domain["fuel_codes"] = codes
+    domain["nonburnable_fill"] = fill_report
     geo.save_domain(domain, out / "domain.json")
 
     print(f"built case {out}")
@@ -82,4 +98,11 @@ def build_case(cfg):
           f"grid {domain['shape'][0]} x {domain['shape'][1]} cells @ {domain['res_m'][0]:g} m")
     print(f"  WGS84 box W={W:.5f} S={S:.5f} E={E:.5f} N={N:.5f}")
     print(f"  fuel codes present: {codes}")
+    if "schedule" in cfg["wind"]:
+        print(f"  wind schedule written to data.nc: {len(cfg['wind']['schedule'])} entries, "
+              f"{U.shape[0]} time slices")
+    for r in fill_report:
+        width = f" narrower than {r['max_width_m']} m" if r.get("max_width_m") else ""
+        print(f"  nonburnable_fill: codes {r['codes']}{width} -> {r['fill']}: "
+              f"{r['cells_replaced']} cells replaced, {r['cells_unfilled']} left unchanged")
     return out

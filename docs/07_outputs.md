@@ -131,3 +131,30 @@ Apple Silicon):
   pennant 50 kt. The barb points toward where the wind comes **from**.
 - Perimeters go from light to dark orange with time; the star is the
   ignition.
+
+## Comparing with an observed perimeter
+
+`ffkit-plot` can draw an observed perimeter (any GeoJSON polygon or
+multipolygon in lon/lat, e.g. from NIFC WFIGS) on top of a run and score
+how well they agree:
+
+```bash
+ffkit-plot CONFIG [--zoom] --overlay observed.geojson --overlay-label "NIFC final perimeter"
+```
+
+The map is saved as `fire_map[_zoom]_overlay.png` (the normal maps are kept).
+Unless you add `--no-overlay-stats`, every saved perimeter of the run is
+compared with the overlay on the LANDFIRE grid (30 m cells;
+`ffkit/overlap.py`), a table is printed, the final step's scores are written
+on the map, and all steps go to `output/overlay_stats.json`:
+
+| score | meaning |
+|---|---|
+| `overlap_ha` | burned in the run AND inside the observed perimeter |
+| `pct_sim_in_obs` | % of the simulated area that is inside the observed perimeter. Low = the run burned where the real fire did not |
+| `pct_obs_covered` | % of the observed area the run reached. Low = the real fire burned where the run did not |
+| `jaccard` | overlap ÷ union, 0 (no overlap) to 1 (identical) |
+
+Compare like with like: a perimeter mapped days after the run's end time
+contains growth the run could not have simulated, which lowers
+`pct_obs_covered` and `jaccard` no matter how good the run is.

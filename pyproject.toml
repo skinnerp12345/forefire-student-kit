@@ -27,6 +27,7 @@ test = ["pytest"]
 
 [project.scripts]
 ffkit-check = "ffkit.cli:check"
+ffkit-sweep = "ffkit.sweep:main"
 ffkit-fetch = "ffkit.cli:fetch"
 ffkit-build = "ffkit.cli:build"
 ffkit-run = "ffkit.cli:run"

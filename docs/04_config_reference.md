@@ -12,7 +12,8 @@ YAML basics: `key: value`, indentation (spaces, not tabs) marks nesting, and
 
 | key | required | type | meaning |
 |---|---|---|---|
-| `case_name` | yes | text | Output folder name: `cases/<case_name>/`. Letters, digits, `_` and `-` only. Reusing a name overwrites that case. |
+| `case_name` | yes | text | Output folder name: `cases/<case_name>/`. Letters, digits, `_`, `-` and `.` only. Reusing a name overwrites that case. |
+| `case_group` | no | text | Put the case in a subfolder: `cases/<case_group>/<case_name>/`. Used by the sweep tool; same characters as `case_name`. |
 | `landfire_tif` | yes | path | 8-band LANDFIRE GeoTIFF. Relative paths are relative to the repo root. |
 | `ignition` | yes | mapping | Where the fire starts. See below. |
 | `wind` | yes | mapping | Constant wind. See below. |
@@ -28,9 +29,31 @@ Give **one** of these two forms:
 |---|---|---|---|
 | geographic | `lat`, `lon` | degrees, WGS84 | West longitudes are negative (New Mexico ≈ −104). Converted with the raster's true map projection. |
 | local | `x_m`, `y_m` | meters | Distance east/north of the raster's SW corner; must be strictly inside `0 < x < Lx`, `0 < y < Ly`. |
+| perimeter | `perimeter` | path | A GeoJSON file holding ONE polygon in lon/lat (WGS84): an existing fire perimeter to start from. Relative paths are relative to the repo root. |
 
-The fire starts as a tiny circle at this point at t = 0. Ignitions on
-non-burnable cells (water, urban, bare ground) don't spread.
+With a point, the fire starts as a tiny circle at that point at t = 0.
+Ignitions on non-burnable cells (water, urban, bare ground) don't spread.
+
+### Starting from a perimeter
+
+```yaml
+ignition:
+  perimeter: config/ross_fire/perimeter_10pm_estimate.geojson
+```
+
+The polygon's outer ring (holes are ignored) becomes ForeFire's starting
+front: it is projected to local meters, resampled to one marker every
+2 × `perimeterResolution` (20 m), and put in **clockwise** order, which
+ForeFire requires (a counter-clockwise front spreads inward and collapses).
+Every part of the edge starts as an active front, including flanks that may
+have gone out in reality. The whole polygon must lie inside the LANDFIRE
+area, otherwise the run stops with an error.
+
+In `run_summary.json`, `start_perimeter` records the file, starting area and
+number of markers; each step adds `area_growth_ha` (area minus the starting
+area); and `head_run_km` / `max_dist_km` are measured from the starting
+perimeter's most downwind point (stored as `ignition`). The fire map draws
+the starting perimeter in grey.
 
 ## `wind`
 
@@ -39,7 +62,28 @@ non-burnable cells (water, urban, bare ground) don't spread.
 | `speed_ms` | (required) | 0–30 | 10-m wind speed, m/s. A warning is printed above 12.5 m/s: runs that windy have failed before ([issue 5](06_known_issues.md#issue-5-forefire-can-hang-forever)). |
 | `direction_deg` | (required) | 0–360 | Direction the wind blows **FROM**, clockwise from north (270 = west wind, which pushes the fire east). |
 
-The wind is the same everywhere and constant in time.
+The wind is the same everywhere. It is constant in time unless you give a
+schedule instead of `speed_ms` / `direction_deg`:
+
+```yaml
+wind:
+  schedule:                 # t_hr = hours since the start of the run
+    - {t_hr: 3, speed_ms: 6.9, direction_deg: 185}
+    - {t_hr: 4, speed_ms: 6.1, direction_deg: 191}
+    - {t_hr: 5, speed_ms: 6.3, direction_deg: 207}
+```
+
+Between entries the wind changes linearly in u and v (so the direction turns
+the short way and speed and direction change together); before the first
+entry and after the last it is held constant. The schedule is written into
+`data.nc` by `ffkit-build` as time-varying `windU`/`windV` layers in 5-minute
+slices, because ForeFire ignores `windU`/`windV` changes made during a run
+([issue 7](06_known_issues.md#issue-7-wind-cannot-be-changed-during-a-run)).
+The fire map of a scheduled run has a table at the bottom with the wind at
+every whole hour (speed in m/s and kt, direction, and whether that hour is a
+schedule entry or held). `run_summary.json` stores the schedule, and its `speed_ms` /
+`direction_deg` / `u_ms` / `v_ms` are the time-mean wind, which is also the
+"downwind" direction for `head_run_km`.
 
 ## `run`
 
@@ -49,18 +93,47 @@ The wind is the same everywhere and constant in time.
 | `output_interval_min` | 30 | must divide the duration evenly | How often a perimeter is saved. |
 | `start_time_utc` | `"2026-05-17T22:00:00Z"` | ISO 8601, quoted | Clock time of ignition. Only labels the output (`valid_at` in ForeFire's GeoJSON); it does **not** affect the physics, since there is no diurnal cycle. |
 | `timeout_s` | 120 | > 0 | Real (wall-clock) seconds before a stuck ForeFire is stopped. A healthy 5-h run on the example takes 5–25 s. Raise it for long runs or large domains. |
+| `local_time` | `null` | `{name: CDT, utc_offset_hr: -5}` | Optional. Adds local clock times to the wind table on maps of runs with a `wind.schedule`. Labels only. |
 
 ## `fuel`
 
 | key | default | range | meaning |
 |---|---|---|---|
 | `dead_fuel_moisture` | 0.03 | 0.01–0.40 | Dead fine-fuel moisture as a **fraction** of dry weight (0.03 = 3 %). Overrides the `Md` column for every burnable fuel. A warning is printed at ≥ 0.15, the moisture of extinction of most grass models; above it they stop burning. Set it to `null` to keep the table's own values. |
+| `nonburnable_fill` | `null` (off) | list of rules | Replace non-burnable cells in **this case's** fuel grid. See below. |
 
 Rough guide to dead fuel moisture: 2–4 % is critically dry (red-flag
 afternoon), 6–8 % is moderate, and ≥ 12 % means fire barely spreads in grass.
 
-Changing `dead_fuel_moisture`, `start_time_utc` or `duration_hr` requires
-`ffkit-build` again.
+Changing `dead_fuel_moisture`, `nonburnable_fill`, `start_time_utc` or
+`duration_hr` requires `ffkit-build` again.
+
+### `fuel.nonburnable_fill`
+
+LANDFIRE marks roads as NB1 (91, urban/developed), and farmland as NB3 (93).
+Both stop the fire completely, because this kit has no spotting. This option
+replaces them in the fuel grid of one case only; the LANDFIRE file and the
+fuel tables are not changed. Rules are applied in order:
+
+```yaml
+fuel:
+  nonburnable_fill:
+    - codes: [93]            # agriculture -> GR2 grass
+      fill: 102
+    - codes: [91]            # roads only: features narrower than 90 m
+      max_width_m: 90
+      fill: neighbors
+```
+
+| key | meaning |
+|---|---|
+| `codes` | list of FBFM40 codes to replace |
+| `fill` | `neighbors`: each cell takes the most common burnable fuel among its 8 neighbours, working inward. Or a burnable code from `fbfm40_forefire.csv`, e.g. `102`. |
+| `max_width_m` | optional. Only replace the parts of features narrower than this (a morphological opening with a square of this width, rounded to an odd number of cells). Roads go; towns and lakes stay. Leave out to replace every cell. |
+
+`ffkit-build` prints how many cells each rule changed. Cells with no burnable
+neighbour at all (e.g. a causeway between two lakes) are left unchanged. The
+fire map shows the replaced fuels, and `run_summary.json` records the rules.
 
 ## `forefire`
 

@@ -166,6 +166,33 @@ You should get `MATCH`. Exact numbers vary slightly between computers (see
 
 ---
 
+## Sweeps: many runs that differ only in wind
+
+`python -m ffkit.sweep SWEEP.yaml` (or `ffkit-sweep SWEEP.yaml` after
+re-running `pip install -e .`) runs one base config many times, blending two
+wind schedules:
+
+    wind(t) = low(t) + alpha * (high(t) - low(t))     (in u and v)
+
+for each `alpha` in the sweep file, several runs at a time. Runs go into
+`cases/<sweep_name>/<alpha_...>/` (via `case_group`), their generated configs
+into `cases/<sweep_name>/_configs/`, and each run's console output into its
+`log.txt`. If the sweep file has `targets` (an observed size in acres and/or
+an observed perimeter at the END of the run), every run is scored and the
+results go to `cases/<sweep_name>/sweep_results.csv` and
+`sweep_results.png`.
+
+Every sweep also writes the wind each run was given:
+`sweep_winds.csv` (every 30 min, every alpha: speed in m/s and kt, direction,
+and whether that time is a schedule entry, blended between entries, or held),
+an hourly table in the terminal, and `sweep_winds.png` (speed and direction
+through the run, one line per alpha). Each run's map has a table of its
+hourly wind at the bottom.
+
+`python -m ffkit.sweep SWEEP.yaml --report-only` rebuilds all of these, and
+the maps, from finished runs without running ForeFire again. The full description of the sweep file is at the top
+of `ffkit/sweep.py`; `config/ross_fire/ross_8h_alpha_sweep.yaml` is an example.
+
 ## Recipes
 
 **Change only the wind** (no rebuild needed): edit `wind:` in the config,

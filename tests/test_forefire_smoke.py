@@ -8,3 +8,69 @@ pytest.importorskip("pyforefire")
 def test_install_check():
     from ffkit.check import run_check
     assert run_check()
+
+
+def test_fire_grows_outward_from_a_perimeter(tmp_path, monkeypatch):
+    """A 1 km square start perimeter on the bundled example: after 30 min the
+    fire must contain the square and have run downwind (NE)."""
+    import json
+
+    import numpy as np
+    import yaml
+    from matplotlib.path import Path as MplPath
+
+    from ffkit import ROOT, config, geo
+    from ffkit.case_builder import build_case
+    from ffkit.runner import read_perimeter, run_case
+
+    ring = [[-104.105, 35.080], [-104.105, 35.089], [-104.094, 35.089], [-104.094, 35.080]]
+    perim = tmp_path / "start.geojson"
+    perim.write_text(json.dumps({"type": "Polygon", "coordinates": [ring + [ring[0]]]}))
+    cfg_path = tmp_path / "c.yaml"
+    cfg_path.write_text(yaml.safe_dump({
+        "case_name": "pytest_perimeter_start",
+        "landfire_tif": "data/example_landfire/landfire_aoi.tif",
+        "ignition": {"perimeter": str(perim)},
+        "wind": {"speed_ms": 8, "direction_deg": 225},
+        "run": {"duration_hr": 0.5, "output_interval_min": 30}}))
+    monkeypatch.setattr(config, "case_dir", lambda cfg: tmp_path / "case")
+    cfg = config.load_config(cfg_path)
+    build_case(cfg)
+    summary = run_case(cfg)
+    assert summary["status"] == "CLEAN"
+    domain = geo.load_domain(tmp_path / "case" / "domain.json")
+    start = geo.resolve_perimeter(cfg, domain)
+    end = read_perimeter(tmp_path / "case" / "output" / "perimeter_t01800.geojson", domain)
+    assert MplPath(end).contains_points(start).mean() > 0.95      # grew outward, not inward
+    assert summary["steps"][-1]["area_growth_ha"] > 50
+    assert summary["steps"][-1]["head_run_km"] > 0.3              # moved downwind
+
+
+def test_wind_schedule_turns_the_fire(tmp_path, monkeypatch):
+    """Wind from the west for 30 min, then from the south: by 1 h the fire
+    must have grown north much more than in a constant west wind."""
+    import yaml
+
+    from ffkit import config
+    from ffkit.case_builder import build_case
+    from ffkit.runner import read_perimeter, run_case
+    from ffkit import geo
+
+    def run(wind, name):
+        p = tmp_path / f"{name}.yaml"
+        p.write_text(yaml.safe_dump({
+            "case_name": name, "landfire_tif": "data/example_landfire/landfire_aoi.tif",
+            "ignition": {"x_m": 8000, "y_m": 10000}, "wind": wind,
+            "run": {"duration_hr": 1, "output_interval_min": 30}}))
+        monkeypatch.setattr(config, "case_dir", lambda cfg: tmp_path / cfg["case_name"])
+        cfg = config.load_config(p)
+        build_case(cfg)
+        assert run_case(cfg)["status"] == "CLEAN"
+        dom = geo.load_domain(tmp_path / name / "domain.json")
+        return read_perimeter(tmp_path / name / "output" / "perimeter_t03600.geojson", dom)
+
+    const = run({"speed_ms": 8, "direction_deg": 270}, "const")
+    turned = run({"schedule": [{"t_hr": 0.49, "speed_ms": 8, "direction_deg": 270},
+                               {"t_hr": 0.51, "speed_ms": 8, "direction_deg": 180}]}, "turned")
+    north_const, north_turned = const[:, 1].max() - 10000, turned[:, 1].max() - 10000
+    assert north_turned > north_const + 500

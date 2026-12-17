@@ -63,7 +63,7 @@ class. That's a good extension project.
 
 | limitation | effect | possible extension |
 |---|---|---|
-| **Uniform, constant wind** | no terrain channelling, no wind shifts | ForeFire supports a gridded `wind` field in `data.nc` (`forefire_io.FiretoNC(..., wind=...)`); a time series could be applied by changing `windU`/`windV` between `goTo` steps in `worker.py` |
+| **Uniform wind** (constant, or changing in time with `wind.schedule`) | no terrain channelling, no spatial wind variation | ForeFire supports a gridded `wind` field in `data.nc` (`forefire_io.FiretoNC(..., wind=...)`); `wind.py:schedule_layers` already writes time-varying `windU`/`windV`, which could also vary in space |
 | **One fuel moisture everywhere** | no shading/aspect effects | moisture per fuel class, or extra fuel codes |
 | **Fully cured fuels** | live fuel never slows the fire | needs a different ROS model in ForeFire |
 | **Surface fire only** | no crown fire, no spotting | LANDFIRE canopy bands (5–8) are already downloaded |

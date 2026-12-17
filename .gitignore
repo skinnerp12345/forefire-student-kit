@@ -19,3 +19,9 @@ config/*.yaml
 !config/example_run.yaml
 
 .DS_Store
+
+# large data kept in the repo folder (NGFS satellite archives, WFIGS downloads,
+# screenshots)
+/*_ngfs.tar.gz
+/WFIGS_*.geojson
+/image*.png

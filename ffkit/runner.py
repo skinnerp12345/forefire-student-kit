@@ -3,7 +3,8 @@ Step 03: run ForeFire for one case with a constant prescribed wind.
 
 What it does:
   1. converts the config's wind (speed + direction FROM) into u/v (wind.py)
-  2. converts the ignition (lat/lon or local x/y) to local meters (geo.py)
+  2. converts the ignition (lat/lon, local x/y, or a starting perimeter
+     polygon) to local meters (geo.py)
      and warns if the fire could reach the downwind domain edge
   3. writes cases/<case_name>/run_request.json and launches worker.py in a
      NEW OS process with a hard timeout (docs/06_known_issues.md, issues 3 + 5)
@@ -16,18 +17,23 @@ Status values in run_summary.json:
   FAILED@t=...(NaN)   front hit the domain edge / became invalid at that time
   FAILED@t=...(EMPTY) front collapsed to zero nodes at that time
   TIMEOUT             worker hung and was killed; steps already on disk are kept
+  CRASHED(signal N)   ForeFire itself crashed (e.g. a segmentation fault while
+                      merging fronts, docs/06_known_issues.md issue 8); steps
+                      already on disk are kept. A tiny change to a numerical
+                      parameter (e.g. perimeterResolution 10 -> 11) usually avoids it.
 """
 import json
 import math
 import subprocess
 import sys
+import time
 import warnings
 
 import numpy as np
 
 from . import config as cfgmod
 from . import geo
-from .wind import speed_dir_to_uv
+from .wind import mean_uv, speed_dir_to_uv, uv_to_speed_dir
 
 
 def output_times_s(cfg):
@@ -93,10 +99,28 @@ def run_case(cfg):
         raise FileNotFoundError(f"{case}/data.nc not found -- run `ffkit-build` first")
     domain = geo.load_domain(case / "domain.json")
 
-    speed, direction = cfg["wind"]["speed_ms"], cfg["wind"]["direction_deg"]
-    u, v = speed_dir_to_uv(speed, direction)
-    ign_x, ign_y, ign_lon, ign_lat = geo.resolve_ignition(cfg, domain)
-    msg = geo.edge_clearance_warning(domain, ign_x, ign_y, u, v, cfg["run"]["duration_hr"])
+    schedule = cfg["wind"].get("schedule")
+    if schedule:
+        # The schedule itself is in data.nc (case_builder). Here: the time-mean
+        # wind, used as "downwind" for head-run distance and the edge warning.
+        u, v = mean_uv(schedule, cfg["run"]["duration_hr"] * 3600)
+        speed, direction = uv_to_speed_dir(u, v)
+        top_speed = max(e["speed_ms"] for e in schedule)
+    else:
+        speed, direction = cfg["wind"]["speed_ms"], cfg["wind"]["direction_deg"]
+        u, v = speed_dir_to_uv(speed, direction)
+        top_speed = speed
+    perimeter = None
+    if "perimeter" in cfg["ignition"]:
+        perimeter = geo.resolve_perimeter(cfg, domain)
+        # Distances are measured from the most downwind point of the start.
+        ign_x, ign_y = (float(c) for c in geo.downwind_point(perimeter, u, v))
+        ign_lon, ign_lat = geo.local_to_lonlat(domain, ign_x, ign_y)
+    else:
+        ign_x, ign_y, ign_lon, ign_lat = geo.resolve_ignition(cfg, domain)
+    scale = top_speed / speed if speed > 0 else 1.0
+    msg = geo.edge_clearance_warning(domain, ign_x, ign_y, u * scale, v * scale,
+                                     cfg["run"]["duration_hr"])
     if msg:
         warnings.warn(msg)
 
@@ -109,23 +133,38 @@ def run_case(cfg):
     request = {
         "wind_u": u, "wind_v": v,
         "ign_x": ign_x, "ign_y": ign_y,
+        "perimeter_xy": perimeter.tolist() if perimeter is not None else None,
         "start_time_utc": cfg["run"]["start_time_utc"],
         "output_times_s": times,
         "forefire": cfg["forefire"],
     }
     (case / "run_request.json").write_text(json.dumps(request, indent=2))
 
-    print(f"running {cfg['case_name']}: wind {speed:g} m/s from {direction:g} deg "
+    wind_txt = (f"wind schedule ({len(schedule)} entries; mean {speed:.2f} m/s from {direction:.0f} deg)"
+                if schedule else f"wind {speed:g} m/s from {direction:g} deg")
+    print(f"running {cfg['case_name']}: {wind_txt} "
           f"(u={u:.3f}, v={v:.3f}), ignition lon={ign_lon:.5f} lat={ign_lat:.5f} "
           f"(local x={ign_x:.0f} m, y={ign_y:.0f} m), {cfg['run']['duration_hr']:g} h")
+    if perimeter is not None:
+        print(f"  starting from perimeter {cfg['ignition']['perimeter']}: {len(perimeter)} nodes, "
+              f"{polygon_area_m2(perimeter) / 1e4:.0f} ha; distances measured from its most "
+              "downwind point (above)")
     timeout = cfg["run"]["timeout_s"]
+    t_start = time.perf_counter()
     try:
         proc = subprocess.run([sys.executable, "-m", "ffkit.worker", str(case)],
                               cwd=case, capture_output=True, text=True, timeout=timeout)
-        if proc.returncode != 0:
-            raise RuntimeError(f"ForeFire worker crashed (exit code {proc.returncode}):\n"
+        if proc.returncode < 0:
+            # Killed by a signal: ForeFire itself crashed (issue 8). Keep what was saved.
+            tail = [ln for ln in proc.stdout.splitlines() if not ln.startswith("Skipping")][-3:]
+            print(f"ForeFire crashed (signal {-proc.returncode}); last output:\n  " + "\n  ".join(tail))
+            result = {"status": f"CRASHED(signal {-proc.returncode})",
+                      "wall_clock_s": time.perf_counter() - t_start}
+        elif proc.returncode != 0:
+            raise RuntimeError(f"ForeFire worker failed (exit code {proc.returncode}):\n"
                                f"{proc.stdout[-2000:]}\n{proc.stderr[-2000:]}")
-        result = json.loads([ln for ln in proc.stdout.splitlines() if ln.startswith("{")][-1])
+        else:
+            result = json.loads([ln for ln in proc.stdout.splitlines() if ln.startswith("{")][-1])
     except subprocess.TimeoutExpired:
         result = {"status": "TIMEOUT", "wall_clock_s": float(timeout)}
 
@@ -138,6 +177,8 @@ def run_case(cfg):
         if xy is None:
             break
         metrics = {"t_s": t, **step_metrics(xy, ign_x, ign_y, u, v)}
+        if perimeter is not None:
+            metrics["area_growth_ha"] = metrics["area_ha"] - polygon_area_m2(perimeter) / 1e4
         steps.append(metrics)
         features.append(true_lonlat_feature(xy, domain, metrics))
     write_gis_geojson(out_dir / "perimeters.geojson", features)
@@ -146,9 +187,16 @@ def run_case(cfg):
         "case_name": cfg["case_name"],
         "status": result["status"],
         "wall_clock_s": result["wall_clock_s"],
-        "wind": {"speed_ms": speed, "direction_deg": direction, "u_ms": u, "v_ms": v},
+        "wind": {"speed_ms": speed, "direction_deg": direction, "u_ms": u, "v_ms": v,
+                 **({"schedule": schedule, "note": "speed/direction/u/v are time means"}
+                    if schedule else {})},
         "ignition": {"lon": ign_lon, "lat": ign_lat, "x_m": ign_x, "y_m": ign_y},
+        "start_perimeter": None if perimeter is None else {
+            "file": cfg["ignition"]["perimeter"],
+            "area_ha": polygon_area_m2(perimeter) / 1e4,
+            "n_nodes": len(perimeter)},
         "dead_fuel_moisture": cfg["fuel"].get("dead_fuel_moisture"),
+        "nonburnable_fill": cfg["fuel"].get("nonburnable_fill"),
         "forefire": cfg["forefire"],
         "steps": steps,
     }
