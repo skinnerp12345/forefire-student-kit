@@ -148,3 +148,7 @@ def test_spread_maps_with_blended_schedule(tmp_path, monkeypatch):
     assert run_case(cfg)["status"] == "CLEAN"
     names = {w.name for w in plot_spread(cfg)}
     assert names == {"t1h_spread.png", "spread_animation.gif"}
+
+    from ffkit.score import score_case
+    sc = score_case(cfg, target_acres=500)
+    assert 0 < sc["jaccard"] <= 1 and sc["pct_sim_in_obs"] > 50

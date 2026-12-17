@@ -137,6 +137,40 @@ faster, so higher alphas reach the north edge of the ross66p map before 6 am
 and stop (`FAILED`); the sweep leaves runs that did not finish out of its
 best-alpha picks and chart.
 
+## Best run (`ross_best_a0p7.yaml`)
+
+The one Ross run to show: 10 pm CDT 24 Aug -> 6 am CDT 25 Aug (8 h) from the
+10 pm perimeter, alpha = 0.7, spread factor 0.2, 5-minute outputs. It uses the
+non-burnable treatment of the Smokehouse Creek run in forefire-wofs:
+non-burnable cells burn as a slowed copy of a burnable fuel (heat content x
+f), farmland -> GR2 grass x 0.5, roads and towns, narrow (< 90 m) bare ground
+and narrow creeks -> the surrounding fuel x 0.1, lakes stay walls. These
+stack with the spread factor (a road through grass: 0.2 x 0.1 = 0.02 x the
+plain Rothermel rate). Maps: `plot.spread_maps` (hourly spread maps and
+`spread_animation.gif` on a Census background) with the adjusted 6 am
+perimeter as the overlay.
+
+alpha was chosen from three candidates run with exactly these settings (in
+forefire-wofs, where the wind schedule is swapped in every 5 minutes rather
+than stored in data.nc, so this kit's numbers can differ slightly), scored
+against the adjusted 6 am perimeter (~54,500 ac) and the reported ~50,000 ac:
+
+| alpha | acres at 6 am | vs 50,000 | % of 6 am area burned | % of run inside 6 am perimeter | Jaccard | head run |
+|---|---|---|---|---|---|---|
+| 0.6 | 50,615 | +1% | 79% | 85% | 0.69 | 15.1 km |
+| **0.7** | **58,130** | +16% | 86% | 81% | **0.71** | 17.0 km |
+| 0.8 | 66,101 | +32% | 92% | 76% | 0.71 | 19.2 km |
+
+alpha = 0.7 ties 0.8 for the best shape, is ~7 % larger than the 6 am
+perimeter itself, and puts less area outside it; 0.6 matches the reported
+size but falls short of the north end.
+
+```bash
+python -m ffkit.basemap --landfire data/landfire_ross66p/landfire_aoi.tif --tag ross   # once
+ffkit-all config/ross_fire/ross_best_a0p7.yaml
+python -m ffkit.score config/ross_fire/ross_best_a0p7.yaml --target-acres 50000
+```
+
 ## How to run
 
 ```bash

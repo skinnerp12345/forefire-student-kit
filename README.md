@@ -74,6 +74,9 @@ ffkit-all config/my_run.yaml
 | `ffkit-plot CONFIG [--zoom]` | draws the fire map | [03](docs/03_workflow.md#step-4-plot) |
 | `ffkit-all CONFIG` | build + run + plot (full map and zoomed map) | |
 | `ffkit-compare MINE REF` | compares two runs step by step | [07](docs/07_outputs.md#comparing-runs) |
+| `python -m ffkit.basemap --landfire TIF --tag TAG` | downloads Census background map layers for an area (once) | [04](docs/04_config_reference.md#plot) |
+| `python -m ffkit.score CONFIG... [--target-acres N]` | scores runs' final perimeters against `plot.reference_perimeter` | [07](docs/07_outputs.md#comparing-with-an-observed-perimeter) |
+| `python -m ffkit.sweep SWEEP.yaml` | wind-mixing sweep: many runs differing only in wind, scored against an observed perimeter | [config/ross_fire](config/ross_fire/README.md) |
 
 ## Documentation
 
@@ -92,9 +95,10 @@ New to git? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```
 config/example_run.yaml   the one file you edit (copy it first)
+config/ross_fire/         Ross fire (Texas, Aug 2026) low-level-jet study and best run
 ffkit/                    the Python package; every module has a docstring explaining it
   config.py               loads + checks the YAML config
-  wind.py                 speed/direction ↔ u/v
+  wind.py                 speed/direction ↔ u/v, wind schedules
   geo.py                  coordinate frames, ignition placement, domain-edge warning
   landfire.py             LFPS download (ffkit-fetch)
   case_builder.py         GeoTIFF → data.nc + fuels.csv (ffkit-build)
@@ -102,6 +106,10 @@ ffkit/                    the Python package; every module has a docstring expla
   forefire_io.py          data.nc writer (ported from ForeFire)
   runner.py / worker.py   runs ForeFire in a separate process (ffkit-run)
   plotting.py             fire map (ffkit-plot)
+  spreadmap.py            spread-rate maps + GIF (plot.spread_maps)
+  basemap.py              Census background map layers (python -m ffkit.basemap)
+  overlap.py / score.py   agreement with an observed perimeter (python -m ffkit.score)
+  sweep.py                wind-mixing sweeps (python -m ffkit.sweep)
   check.py                install self-test (ffkit-check)
   cli.py                  command-line entry points
 data/example_landfire/    bundled LANDFIRE example (25 × 25 km, New Mexico)

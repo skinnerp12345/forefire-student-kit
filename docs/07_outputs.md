@@ -132,6 +132,19 @@ Apple Silicon):
 - Perimeters go from light to dark orange with time; the star is the
   ignition.
 
+## Spread maps
+
+With `plot.spread_maps: true` ([04](04_config_reference.md#plot)), `output/`
+also holds:
+
+| file | contents |
+|---|---|
+| `t{H}h_spread.png` | every whole hour and the last step: the perimeter coloured by **local spread rate**, i.e. for every point the distance to the previous output's perimeter divided by the time between them (black = not moving → red = fastest), the start perimeter (dashed), `plot.reference_perimeter` (pale purple band) and wind barbs, on a Census background map |
+| `spread_animation.gif` | the same map at every output step, earlier hourly perimeters in grey |
+
+A view taller than wide is widened to a square, so the legend (upper left)
+and the locator map (lower right) stay clear of the fire.
+
 ## Comparing with an observed perimeter
 
 `ffkit-plot` can draw an observed perimeter (any GeoJSON polygon or
@@ -154,6 +167,16 @@ on the map, and all steps go to `output/overlay_stats.json`:
 | `pct_sim_in_obs` | % of the simulated area that is inside the observed perimeter. Low = the run burned where the real fire did not |
 | `pct_obs_covered` | % of the observed area the run reached. Low = the real fire burned where the run did not |
 | `jaccard` | overlap ÷ union, 0 (no overlap) to 1 (identical) |
+
+To score only the END of one or more runs against `plot.reference_perimeter`
+(e.g. a perimeter observed at the end time), with an optional target size:
+
+```bash
+python -m ffkit.score config/ross_fire/ross_best_a0p7.yaml --target-acres 50000
+```
+
+It prints acres, the difference from the target, the two percentages and the
+Jaccard index, and writes `score.json` in the case folder.
 
 Compare like with like: a perimeter mapped days after the run's end time
 contains growth the run could not have simulated, which lowers

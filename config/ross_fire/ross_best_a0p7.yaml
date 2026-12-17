@@ -1,0 +1,82 @@
+# =============================================================================
+# Ross fire (Texas): the BEST run, 10 pm CDT 24 Aug -> 6 am CDT 25 Aug 2026
+# (03Z -> 11Z, 8 h), starting from the estimated 10 pm perimeter.
+#
+# Wind (same everywhere, changes hourly), DFW HRRR hodographs 06-08Z:
+#   wind(t) = surface(t) + alpha * (0.5 km jet(t) - surface(t))   (in u, v)
+# with alpha = 0.7, chosen from alpha = 0.6, 0.7, 0.8 by agreement with the
+# adjusted 6 am perimeter (see README.md, "Best run"). Held at 06Z before
+# 06Z and at 08Z after 08Z.
+#
+# Non-burnables burn as slowed copies of a burnable fuel (heat content x f),
+# the same rules as the Smokehouse Creek run in forefire-wofs:
+#   farmland -> GR2 grass x0.5; roads and towns, narrow bare ground and
+#   narrow creeks -> the surrounding fuel x0.1; lakes stay walls.
+#
+# Run (from ~/forefire-student-kit, with `conda activate ffkit`):
+#   python -m ffkit.basemap --landfire data/landfire_ross66p/landfire_aoi.tif --tag ross   # once
+#   ffkit-all config/ross_fire/ross_best_a0p7.yaml
+#   python -m ffkit.score config/ross_fire/ross_best_a0p7.yaml --target-acres 50000
+# =============================================================================
+
+case_name: ross_best_a0p7
+
+landfire_tif: data/landfire_ross66p/landfire_aoi.tif
+
+ignition:
+  perimeter: config/ross_fire/perimeter_10pm_estimate.geojson   # ~6,700 acres (Watch Duty)
+
+wind:
+  blend:
+    alpha: 0.7
+    # t_hr = hours after 10 pm CDT (03Z): 3 = 06Z, 4 = 07Z, 5 = 08Z
+    low:                                     # surface (hodograph)
+      - {t_hr: 3, speed_ms: 6.9, direction_deg: 185}
+      - {t_hr: 4, speed_ms: 6.1, direction_deg: 191}
+      - {t_hr: 5, speed_ms: 6.3, direction_deg: 207}
+    high:                                    # 0.5 km, low-level jet
+      - {t_hr: 3, speed_ms: 17.9, direction_deg: 194}
+      - {t_hr: 4, speed_ms: 17.6, direction_deg: 201}
+      - {t_hr: 5, speed_ms: 19.0, direction_deg: 208}
+
+run:
+  duration_hr: 8
+  output_interval_min: 5                     # a perimeter every 5 min (smooth GIF)
+  start_time_utc: "2026-08-25T03:00:00Z"     # 10 pm CDT
+  local_time: {name: CDT, utc_offset_hr: -5}
+  timeout_s: 5400
+
+fuel:
+  dead_fuel_moisture: 0.03
+  nonburnable_fill:
+    - codes: [93]               # farmland -> GR2 grass, at half speed
+      fill: 102
+      spread_factor: 0.5
+    - codes: [91]               # roads and towns -> surrounding fuel
+      fill: neighbors
+      spread_factor: 0.1
+    - codes: [99]               # narrow bare ground (dirt roads, sandbars)
+      max_width_m: 90
+      fill: neighbors
+      spread_factor: 0.1
+    - codes: [98]               # creeks and narrow rivers
+      max_width_m: 90
+      fill: neighbors
+      spread_factor: 0.1
+
+forefire:
+  perimeterResolution: 10
+  spatialIncrement: 3
+  propagationSpeedAdjustmentFactor: 0.2      # 0.6 grows far too large for Ross
+  windReductionFactor: 0.4
+  minSpeed: 0.009
+
+plot:
+  spread_maps: true
+  title: "Ross Fire, TX: ForeFire forecast, 10 pm 24 Aug to 6 am 25 Aug 2026 (CDT)"
+  subtitle: "Wind (same everywhere, changes hourly): surface + 0.7 × (0.5 km jet − surface), DFW HRRR hodographs 06–08Z"
+  background: basemap
+  basemap_dir: data/basemap/ross
+  reference_perimeter: config/ross_fire/perimeter_6am_fox4_adjusted.geojson
+  reference_label: "6 am CDT perimeter (~54,500 ac)"
+  barb_spacing_km: 8

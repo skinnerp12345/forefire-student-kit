@@ -85,6 +85,21 @@ schedule entry or held). `run_summary.json` stores the schedule, and its `speed_
 `direction_deg` / `u_ms` / `v_ms` are the time-mean wind, which is also the
 "downwind" direction for `head_run_km`.
 
+**`wind.blend`** builds the schedule for you from two schedules with the same
+`t_hr` values, e.g. the surface wind and the low-level jet:
+
+```yaml
+wind:
+  blend:
+    alpha: 0.7              # 0 = all `low`, 1 = all `high`
+    low:  [{t_hr: 3, speed_ms: 6.9, direction_deg: 185}, {t_hr: 5, speed_ms: 6.3, direction_deg: 207}]
+    high: [{t_hr: 3, speed_ms: 17.9, direction_deg: 194}, {t_hr: 5, speed_ms: 19.0, direction_deg: 208}]
+```
+
+Each entry becomes `low + alpha × (high − low)` in u and v, exactly what
+`ffkit.sweep` does for one alpha (use it to rerun a sweep's best member on
+its own). Give `blend` INSTEAD of `schedule` or `speed_ms`/`direction_deg`.
+
 ## `run`
 
 | key | default | range | meaning |
@@ -171,6 +186,25 @@ Things to know:
 `ffkit-build` prints how many cells each rule changed. Cells with no burnable
 neighbour at all (e.g. a causeway between two lakes) are left unchanged. The
 fire map shows the replaced fuels, and `run_summary.json` records the rules.
+
+## `plot`
+
+Spread maps (`ffkit/spreadmap.py`): appearance only, never changes the fire.
+The classic `fire_map.png` is always made; these are extra.
+
+| key | default | meaning |
+|---|---|---|
+| `spread_maps` | `false` | `true`: `ffkit-all` / `ffkit-plot` also write `t{H}h_spread.png` every whole hour and `spread_animation.gif` ([07](07_outputs.md#spread-maps)). |
+| `background` | `basemap` | `basemap` (Census state/county lines, towns, roads, lakes and streams, with a scale bar and a locator map; needs `basemap_dir`), `fuels` (LANDFIRE fuel colours) or `none`. |
+| `basemap_dir` | `null` | Folder made once (needs internet) with `python -m ffkit.basemap --landfire <landfire_tif> --tag <tag>`, e.g. `data/basemap/<tag>`. |
+| `reference_perimeter` | `null` | A polygon file (GeoJSON, lon/lat) drawn on every map as a wide pale band, e.g. an observed perimeter; `reference_label` names it in the legend. `python -m ffkit.score` scores the run against it. |
+| `spread_scale` | `fixed` | `fixed`: the same km/h colour scale on every map; `percentile`: rank within each perimeter (red = its fastest points). |
+| `spread_max_kmh` | 3 | `fixed` scale: full red at this local spread rate or faster. |
+| `animation` | `true` | Also write `spread_animation.gif` (one frame per output step). Use a short `run.output_interval_min` (e.g. 5). |
+| `animation_frame_ms` | 150 | Time per GIF frame (the last frame is held 2 s). |
+| `wind_barbs`, `barb_spacing_km` | `true`, 5 | Wind barbs (the wind at that time), one about every this many km. |
+| `title` | `null` | Bold first line of every title (default: `case_name`). Below it come `subtitle`, the time (since the start, UTC and `run.local_time`) and the run's parameters (spread factor, dead fuel moisture, which non-burnables burn slowed and how much). |
+| `subtitle` | `null` | Optional second title line, e.g. how the wind was made. |
 
 ## `forefire`
 
