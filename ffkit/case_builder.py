@@ -44,6 +44,19 @@ def build_case(cfg):
             raise ValueError(f"{tif} must be in a projected (meters) CRS such as UTM, got {src.crs}")
         elev = src.read(ELEV_BAND).astype("f4")
         fbfm40 = src.read(FBFM40_BAND).astype("i4")
+        nodata = src.nodata
+
+    # Missing-data cells (LANDFIRE uses -9999, e.g. outside its coverage)
+    # would reach ForeFire as a 9 km cliff (elevation) or an unknown fuel.
+    if nodata is not None:
+        for label, band in (("elevation (band 1)", elev), ("FBFM40 fuel (band 4)", fbfm40)):
+            bad = band == nodata
+            if bad.any():
+                rows, cols = np.nonzero(bad)
+                raise ValueError(
+                    f"{tif}: {bad.sum()} cells of {label} are missing (nodata={nodata:g}), "
+                    f"rows {rows.min()}-{rows.max()}, columns {cols.min()}-{cols.max()} "
+                    "(row 0 = north). Choose an area fully inside LANDFIRE coverage.")
 
     # Rasters store row 0 = NORTH edge; ForeFire's grid has row 0 = SOUTH edge
     # (matching SWx, SWy = 0, 0 at the south-west corner). Flip once, here.
@@ -53,13 +66,13 @@ def build_case(cfg):
     domain = geo.read_domain(tif)
 
     # Optional: replace roads/farmland/etc. in THIS case's fuel grid only.
-    fill_report = []
+    fill_report, slowed = [], {}
     if cfg["fuel"].get("nonburnable_fill"):
-        fbfm40, fill_report = fuels.apply_nonburnable_fill(
+        fbfm40, fill_report, slowed = fuels.apply_nonburnable_fill(
             fbfm40, cfg["fuel"]["nonburnable_fill"], domain["res_m"][0])
 
     codes = sorted(int(c) for c in np.unique(fbfm40))
-    fuels.check_codes(codes)
+    fuels.check_codes(fuels.base_codes(codes, slowed))
 
     W, S, E, N = domain["bbox_wsen"]
     start = parse_utc(cfg["run"]["start_time_utc"])
@@ -87,10 +100,12 @@ def build_case(cfg):
         with nc4.Dataset(str(out / "data.nc"), "a") as ncfile:
             addFieldToNcFile(ncfile, U, "windU", "data", "f4")
             addFieldToNcFile(ncfile, V, "windV", "data", "f4")
-    fuels.write_case_fuel_table(out / "fuels.csv", cfg["fuel"].get("dead_fuel_moisture"))
+    fuels.write_case_fuel_table(out / "fuels.csv", cfg["fuel"].get("dead_fuel_moisture"),
+                                spread_factors=cfg["fuel"].get("spread_factors"), slowed=slowed)
 
     domain["fuel_codes"] = codes
     domain["nonburnable_fill"] = fill_report
+    domain["slowed_fuels"] = {str(c): list(v) for c, v in slowed.items()}
     geo.save_domain(domain, out / "domain.json")
 
     print(f"built case {out}")
@@ -103,6 +118,9 @@ def build_case(cfg):
               f"{U.shape[0]} time slices")
     for r in fill_report:
         width = f" narrower than {r['max_width_m']} m" if r.get("max_width_m") else ""
-        print(f"  nonburnable_fill: codes {r['codes']}{width} -> {r['fill']}: "
+        slow = (f", spread x{r['spread_factor']:g}" if r.get("spread_factor") not in (None, 1) else "")
+        print(f"  nonburnable_fill: codes {r['codes']}{width} -> {r['fill']}{slow}: "
               f"{r['cells_replaced']} cells replaced, {r['cells_unfilled']} left unchanged")
+    for code, f in (cfg["fuel"].get("spread_factors") or {}).items():
+        print(f"  spread_factors: fuel {code} spreads at x{f:g} everywhere")
     return out

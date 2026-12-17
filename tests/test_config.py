@@ -93,3 +93,13 @@ def test_wind_schedule_and_case_group(tmp_path):
                 {"schedule": [{"t_hr": 0, "speed_ms": 5}]}):                         # missing key
         with pytest.raises(ConfigError, match="wind"):
             load_config(write(tmp_path, wind=bad))
+
+
+@pytest.mark.parametrize("factors", [{98: 0.5}, {101: 0}, {101: "half"}, [101]])
+def test_bad_spread_factors_rejected(tmp_path, factors):
+    cfg = yaml.safe_load(EXAMPLE.read_text())
+    cfg["fuel"]["spread_factors"] = factors
+    p = tmp_path / "c.yaml"
+    p.write_text(yaml.safe_dump(cfg))
+    with pytest.raises(ConfigError, match="spread_factors"):
+        load_config(p)

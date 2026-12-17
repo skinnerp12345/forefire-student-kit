@@ -132,9 +132,11 @@ def plot_case(cfg, zoom=False, fuel_alpha=0.5, barbs_per_side=9, overlay=None,
     with rasterio.open(domain["tif"]) as src:
         fbfm = np.flipud(src.read(FBFM40_BAND))   # row 0 = south, like ForeFire
     if cfg["fuel"].get("nonburnable_fill"):        # show the fuels ForeFire actually used
-        fbfm, _ = fuels.apply_nonburnable_fill(fbfm, cfg["fuel"]["nonburnable_fill"],
-                                               domain["res_m"][0])
-    styles = fuels.read_fuel_styles()
+        fbfm, _, slowed = fuels.apply_nonburnable_fill(fbfm, cfg["fuel"]["nonburnable_fill"],
+                                                       domain["res_m"][0])
+    else:
+        slowed = {}
+    styles = fuels.styles_with_slowed(fuels.read_fuel_styles(), slowed)
     codes = sorted(int(c) for c in np.unique(fbfm))
     cmap, norm = make_fuel_cmap(codes, styles)
 

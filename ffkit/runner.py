@@ -197,6 +197,7 @@ def run_case(cfg):
             "n_nodes": len(perimeter)},
         "dead_fuel_moisture": cfg["fuel"].get("dead_fuel_moisture"),
         "nonburnable_fill": cfg["fuel"].get("nonburnable_fill"),
+        "spread_factors": cfg["fuel"].get("spread_factors"),
         "forefire": cfg["forefire"],
         "steps": steps,
     }
