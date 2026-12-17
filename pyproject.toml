@@ -18,6 +18,7 @@ dependencies = [
   "rasterio",
   "pyyaml",
   "requests",
+  "shapely",
 ]
 # pyforefire (ForeFire's Python bindings) is NOT listed: it is built from the
 # external/forefire submodule by tools/build_forefire_macos.sh.

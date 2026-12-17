@@ -103,3 +103,48 @@ def test_spread_factor_slows_the_fire(tmp_path, monkeypatch):
         assert s["status"] == "CLEAN"
         heads[f] = s["steps"][-1]["head_run_km"]
     assert 0.15 < heads[0.25] / heads[1.0] < 0.4
+
+
+def test_spread_maps_with_blended_schedule(tmp_path, monkeypatch):
+    """wind.blend -> schedule run from a start perimeter; plot.spread_maps
+    writes hourly spread maps and the GIF, with a reference perimeter."""
+    import json
+
+    import numpy as np
+    import yaml
+
+    from ffkit import config, geo, landfire
+    from ffkit.case_builder import build_case
+    from ffkit.runner import run_case
+    from ffkit.spreadmap import plot_spread
+
+    monkeypatch.setattr(landfire, "ROOT", tmp_path)
+    monkeypatch.setattr(config, "case_dir", lambda cfg: tmp_path / cfg["case_name"])
+    tif = landfire.synthetic(35.0, -101.0, 8, "grass", fuel_code=102)
+    dom = geo.read_domain(str(tif))
+
+    def square(x0, y0, s):
+        xy = np.array([[x0, y0], [x0 + s, y0], [x0 + s, y0 + s], [x0, y0 + s], [x0, y0]], float)
+        lon, lat = geo.local_to_lonlat(dom, xy[:, 0], xy[:, 1])
+        p = tmp_path / f"sq_{x0}_{s}.geojson"
+        p.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature",
+                     "properties": {}, "geometry": {"type": "Polygon",
+                     "coordinates": [[[a, b] for a, b in zip(lon, lat)]]}}]}))
+        return str(p)
+
+    p = tmp_path / "blend.yaml"
+    p.write_text(yaml.safe_dump({
+        "case_name": "blend", "landfire_tif": str(tif),
+        "ignition": {"perimeter": square(2500, 2500, 500)},
+        "wind": {"blend": {"alpha": 0.5,
+                           "low": [{"t_hr": 0, "speed_ms": 2, "direction_deg": 270}],
+                           "high": [{"t_hr": 0, "speed_ms": 8, "direction_deg": 270}]}},
+        "run": {"duration_hr": 1, "output_interval_min": 15},
+        "plot": {"spread_maps": True, "background": "fuels", "title": "Blend test",
+                 "reference_perimeter": square(2000, 2000, 2500), "reference_label": "observed"}}))
+    cfg = config.load_config(p)
+    assert cfg["wind"]["schedule"][0]["speed_ms"] == pytest.approx(5)
+    build_case(cfg)
+    assert run_case(cfg)["status"] == "CLEAN"
+    names = {w.name for w in plot_spread(cfg)}
+    assert names == {"t1h_spread.png", "spread_animation.gif"}

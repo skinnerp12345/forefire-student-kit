@@ -6,7 +6,7 @@ Command-line entry points (installed by `pip install -e .`, see pyproject.toml).
                                          download LANDFIRE data
     ffkit-build CONFIG                   build cases/<case_name>/ from LANDFIRE
     ffkit-run   CONFIG                   run ForeFire
-    ffkit-plot  CONFIG [--zoom]          draw the fire map
+    ffkit-plot  CONFIG [--zoom]          draw the fire map (+ spread maps if plot.spread_maps)
     ffkit-all   CONFIG                   build + run + plot in one go
     ffkit-compare MINE.json REF.json     compare two runs step by step
 
@@ -95,8 +95,12 @@ def plot():
     p.add_argument("--no-overlay-stats", action="store_true",
                    help="with --overlay: skip the overlap scores (output/overlay_stats.json)")
     a = p.parse_args()
-    plot_case(load_config(a.config), zoom=a.zoom, overlay=a.overlay, overlay_label=a.overlay_label,
+    cfg = load_config(a.config)
+    plot_case(cfg, zoom=a.zoom, overlay=a.overlay, overlay_label=a.overlay_label,
               overlay_stats=not a.no_overlay_stats)
+    if cfg["plot"]["spread_maps"]:
+        from .spreadmap import plot_spread
+        plot_spread(cfg)
 
 
 def all_steps():
@@ -109,6 +113,9 @@ def all_steps():
     summary = run_case(cfg)
     plot_case(cfg)
     plot_case(cfg, zoom=True)
+    if cfg["plot"]["spread_maps"]:
+        from .spreadmap import plot_spread
+        plot_spread(cfg)
     sys.exit(0 if summary["status"] == "CLEAN" else 2)
 
 

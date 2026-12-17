@@ -26,3 +26,5 @@ dependencies:
   - pyyaml
   - requests
   - pytest
+  # --- Census background maps and spread-rate maps (plot.spread_maps) ---
+  - shapely

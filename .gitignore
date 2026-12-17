@@ -25,3 +25,6 @@ config/*.yaml
 /*_ngfs.tar.gz
 /WFIGS_*.geojson
 /image*.png
+
+# Census background map layers (re-download with python -m ffkit.basemap)
+data/basemap/

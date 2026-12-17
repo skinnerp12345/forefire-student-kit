@@ -103,3 +103,26 @@ def test_bad_spread_factors_rejected(tmp_path, factors):
     p.write_text(yaml.safe_dump(cfg))
     with pytest.raises(ConfigError, match="spread_factors"):
         load_config(p)
+
+
+def test_wind_blend_becomes_schedule(tmp_path):
+    low = [{"t_hr": 3, "speed_ms": 6.9, "direction_deg": 185}, {"t_hr": 5, "speed_ms": 6.3, "direction_deg": 207}]
+    high = [{"t_hr": 3, "speed_ms": 17.9, "direction_deg": 194}, {"t_hr": 5, "speed_ms": 19.0, "direction_deg": 208}]
+    with pytest.warns(UserWarning):
+        cfg = load_config(write(tmp_path, wind={"blend": {"alpha": 0.8, "low": low, "high": high}}))
+    assert [e["t_hr"] for e in cfg["wind"]["schedule"]] == [3, 5]
+    assert 15 < cfg["wind"]["schedule"][0]["speed_ms"] < 16
+    for bad in ({"blend": {"alpha": 2, "low": low, "high": high}},
+                {"blend": {"alpha": 0.5, "low": low, "high": high[:1]}},
+                {"blend": {"alpha": 0.5, "low": low, "high": high}, "speed_ms": 5}):
+        with pytest.raises(ConfigError, match="blend"):
+            load_config(write(tmp_path, wind=bad))
+
+
+@pytest.mark.parametrize("plot", [
+    {"spread_maps": "yes"}, {"background": "satellite"},
+    {"spread_maps": True, "background": "basemap"},          # no basemap_dir
+    {"spread_scale": "log"}, {"title": 3}, {"reference_perimeter": "nope.geojson"}])
+def test_bad_plot_options_rejected(tmp_path, plot):
+    with pytest.raises(ConfigError, match="plot"):
+        load_config(write(tmp_path, plot=plot))
