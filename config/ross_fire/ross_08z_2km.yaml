@@ -1,0 +1,42 @@
+# =============================================================================
+# Ross fire (Texas, ignited ~1:30 pm CDT 24 Aug 2026) LLJ substitution run.
+# Winds read by eye from the DFW HRRR hodograph valid 08Z 25 Aug 2026
+# (+/- 2-3 kt). See config/ross_fire/README.md for the full table and method.
+# Only the wind changes between the runs for a given hour.
+# =============================================================================
+
+case_name: ross_08z_2km
+
+# 60 x 60 km area from:
+#   ffkit-fetch --lat 32.9400 --lon -98.2568 --size-km 60 --email YOU --tag ross60
+landfire_tif: data/landfire_ross60/landfire_aoi.tif
+
+# Ross fire ignition point.
+ignition:
+  lat: 32.759824
+  lon: -98.342578
+
+# 2 km wind SPEED from the 08Z hodograph, used as if it were mixed
+# down to the surface. Direction is held at the 08Z SURFACE direction
+# (207 deg) so only speed changes between runs. (The true
+# 2 km direction was ~219 deg.)
+wind:
+  speed_ms: 4.7
+  direction_deg: 207
+
+run:
+  duration_hr: 5
+  output_interval_min: 30
+  start_time_utc: "2026-08-25T08:00:00Z"  # label only; does not change physics
+  timeout_s: 900                           # bigger domain + faster fire than the example
+
+fuel:
+  dead_fuel_moisture: 0.03
+
+# Same known-good values as config/example_run.yaml.
+forefire:
+  perimeterResolution: 10
+  spatialIncrement: 3
+  propagationSpeedAdjustmentFactor: 0.6
+  windReductionFactor: 0.4
+  minSpeed: 0.009

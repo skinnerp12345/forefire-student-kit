@@ -13,11 +13,31 @@ Writes  <case_dir>/output/perimeter_tSSSSS.geojson  (one per output step)
 Prints  one JSON line on stdout: {"status": ..., "wall_clock_s": ...}
 """
 import json
+import math
 import sys
 import time
 from pathlib import Path
 
 import pyforefire
+
+
+def start_from_perimeter(ff, xy):
+    """Create the initial front from a CLOCKWISE ring of local-meter points
+    (geo.resolve_perimeter), one FireNode each, as in ForeFire's own
+    tests/python/farsite_flat.py. Each node gets a small (0.1 m/s) outward
+    starting velocity; ForeFire recomputes it from fuel and wind at once.
+    The leading tabs set the nesting level (front inside domain, node inside
+    front)."""
+    ff.execute("\tFireFront[id=2;domain=0;t=0]")
+    n = len(xy)
+    for i, (x, y) in enumerate(xy):
+        (xp, yp), (xn, yn) = xy[i - 1], xy[(i + 1) % n]
+        tx, ty = xn - xp, yn - yp
+        norm = math.hypot(tx, ty) or 1.0
+        # outward normal of a clockwise ring = tangent rotated +90 degrees
+        vx, vy = -ty / norm * 0.1, tx / norm * 0.1
+        ff.execute(f"\t\tFireNode[domain=0;id={4 + 2 * i};fdepth=20;kappa=0;loc=({x},{y},0);"
+                   f"vel=({vx},{vy},0);t=0;state=init;frontId=2]")
 
 
 def main(case_dir):
@@ -46,9 +66,12 @@ def main(case_dir):
     ff.setDouble("windV", req["wind_v"])
 
     ff.execute(f"loadData[data.nc;{req['start_time_utc']}]")
-    # Ignite with LOCAL meters. `startFire[lonlat=...]` creates an empty
-    # front (issue 2).
-    ff.execute(f"startFire[loc=({req['ign_x']},{req['ign_y']},0);t=0]")
+    if req.get("perimeter_xy"):
+        start_from_perimeter(ff, req["perimeter_xy"])
+    else:
+        # Ignite with LOCAL meters. `startFire[lonlat=...]` creates an empty
+        # front (issue 2).
+        ff.execute(f"startFire[loc=({req['ign_x']},{req['ign_y']},0);t=0]")
 
     status = "CLEAN"
     for t_target in req["output_times_s"]:

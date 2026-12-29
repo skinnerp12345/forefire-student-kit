@@ -1,0 +1,55 @@
+# =============================================================================
+# Ross fire (Texas, ignited ~1:30 pm CDT 24 Aug 2026) LLJ substitution run.
+# Winds read by eye from the DFW HRRR hodograph valid 08Z 25 Aug 2026
+# (+/- 2-3 kt). See config/ross_fire/README.md for the full table and method.
+#
+# CHAINED RUN: starts from the final (t = 5 h, ~3 am CDT = 08Z) perimeter of
+# ross_06z_0p5km_perim10pm_noroads_psaf0p2, which itself started from the
+# estimated 10 pm perimeter. Same settings as that run EXCEPT: 08Z winds
+# (0.5 km speed, 08Z surface direction) and a 3 h run.
+# No roads, propagationSpeedAdjustmentFactor 0.2.
+# =============================================================================
+
+case_name: ross_08z_0p5km_from06zrun_noroads_psaf0p2_3h
+
+# 66 x 66 km area that contains the whole start perimeter and leaves ~50 km
+# of room to the north:
+#   ffkit-fetch --lat 33.015 --lon -98.32 --size-km 66 --email YOU --tag ross66p
+landfire_tif: data/landfire_ross66p/landfire_aoi.tif
+
+# Start from the 06Z run's final perimeter (copied out of
+# cases/ross_06z_0p5km_perim10pm_noroads_psaf0p2/output/perimeters.geojson).
+ignition:
+  perimeter: config/ross_fire/perimeter_08z_from_06z_0p5km_run.geojson
+
+# 0.5 km wind SPEED from the 08Z hodograph, used as if it were mixed
+# down to the surface. Direction is held at the 08Z SURFACE direction
+# (207 deg). (The true 0.5 km direction was ~208 deg.)
+wind:
+  speed_ms: 19.0  # above 12.5 m/s: may hang/fail, see docs/06 issue 5
+  direction_deg: 207
+
+run:
+  duration_hr: 3                           # 3 h instead of the usual 5
+  output_interval_min: 30
+  start_time_utc: "2026-08-25T08:00:00Z"  # 3 am CDT, end of the 06Z run. Label only.
+  timeout_s: 900                           # bigger domain + faster fire than the example
+
+fuel:
+  dead_fuel_moisture: 0.03
+  # Applied to this case's fuel grid only (LANDFIRE data and fuel tables unchanged),
+  # in order. See docs/04_config_reference.md.
+  nonburnable_fill:
+    - codes: [93]            # NB3 agriculture -> GR2 grass (cured pasture/stubble in late Aug)
+      fill: 102
+    - codes: [91]            # NB1 urban/developed: only features < 90 m wide (roads)
+      max_width_m: 90        # wider areas (towns) stay non-burnable
+      fill: neighbors        # each road cell takes the most common fuel around it
+
+# Same as config/example_run.yaml EXCEPT propagationSpeedAdjustmentFactor.
+forefire:
+  perimeterResolution: 10
+  spatialIncrement: 3
+  propagationSpeedAdjustmentFactor: 0.2   # TEST (default in this kit: 0.6)
+  windReductionFactor: 0.4
+  minSpeed: 0.009

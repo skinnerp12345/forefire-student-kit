@@ -1,0 +1,48 @@
+# =============================================================================
+# Ross fire (Texas, ignited ~1:30 pm CDT 24 Aug 2026) LLJ substitution run.
+# Winds read by eye from the DFW HRRR hodograph valid 06Z 25 Aug 2026
+# (+/- 2-3 kt). See config/ross_fire/README.md for the full table and method.
+#
+# Starts from the ESTIMATED 10 pm CDT 24 Aug PERIMETER (traced from a Watch
+# Duty screenshot and fitted to LANDFIRE water; ~2,700 ha / 6,700 acres),
+# instead of a point. Same as ross_06z_0p5km_perim10pm_noroads_psaf0p2.yaml
+# EXCEPT roads and farmland are KEPT as barriers.
+# 06Z 0.5 km wind speed, propagationSpeedAdjustmentFactor 0.2.
+# =============================================================================
+
+case_name: ross_06z_0p5km_perim10pm_psaf0p2
+
+# 66 x 66 km area that contains the whole start perimeter and leaves ~50 km
+# of room to the north:
+#   ffkit-fetch --lat 33.015 --lon -98.32 --size-km 66 --email YOU --tag ross66p
+landfire_tif: data/landfire_ross66p/landfire_aoi.tif
+
+# Start from a perimeter polygon (lon/lat GeoJSON) instead of a point.
+ignition:
+  perimeter: config/ross_fire/perimeter_10pm_estimate.geojson
+
+# 0.5 km wind SPEED from the 06Z hodograph, used as if it were mixed
+# down to the surface. Direction is held at the 06Z SURFACE direction
+# (185 deg) so only speed changes between runs. (The true
+# 0.5 km direction was ~194 deg.)
+wind:
+  speed_ms: 17.9  # above 12.5 m/s: may hang/fail, see docs/06 issue 5
+  direction_deg: 185
+
+run:
+  duration_hr: 5
+  output_interval_min: 30
+  start_time_utc: "2026-08-25T03:00:00Z"  # 10 pm CDT, time of the perimeter. Label only.
+  timeout_s: 900                           # bigger domain + faster fire than the example
+
+fuel:
+  dead_fuel_moisture: 0.03
+  # Roads and farmland stay NON-burnable (no fuel.nonburnable_fill).
+
+# Same as config/example_run.yaml EXCEPT propagationSpeedAdjustmentFactor.
+forefire:
+  perimeterResolution: 10
+  spatialIncrement: 3
+  propagationSpeedAdjustmentFactor: 0.2   # TEST (default in this kit: 0.6)
+  windReductionFactor: 0.4
+  minSpeed: 0.009

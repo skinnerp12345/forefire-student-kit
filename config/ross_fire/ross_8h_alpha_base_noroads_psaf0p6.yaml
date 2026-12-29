@@ -1,0 +1,56 @@
+# =============================================================================
+# Ross fire: BASE CONFIG for the 8-hour wind-mixing (alpha) sweep, NO ROADS.
+# SPREAD FACTOR 0.6 version: identical to ross_8h_alpha_base_noroads.yaml except
+# propagationSpeedAdjustmentFactor 0.6 (instead of 0.2).
+# Same as ross_8h_alpha_base.yaml except fuel.nonburnable_fill (below).
+# Everything here is shared by every sweep run; the sweep replaces `wind`
+# (and case_name/case_group). See ross_8h_alpha_sweep.yaml.
+#
+# 10 pm CDT 24 Aug -> 6 am CDT 25 Aug (03Z -> 11Z), starting from the
+# estimated 10 pm perimeter. Roads (narrow NB1) take the surrounding fuel and
+# farmland (NB3) becomes GR2 grass; water and towns stay barriers,
+# propagationSpeedAdjustmentFactor 0.2.
+#
+# On its own (ffkit-all) this runs the alpha = 0 case: surface winds only.
+# =============================================================================
+
+case_name: ross_8h_alpha_base_noroads_psaf0p6
+
+landfire_tif: data/landfire_ross66p/landfire_aoi.tif
+
+ignition:
+  perimeter: config/ross_fire/perimeter_10pm_estimate.geojson
+
+# Hourly winds, t_hr = hours after 10 pm CDT (03Z): 3 = 06Z, 4 = 07Z, 5 = 08Z.
+# Held at the 06Z values before 06Z and at the 08Z values after 08Z (no
+# hodographs for 03-05Z or 09-11Z); blended linearly in between.
+wind:
+  schedule:
+    - {t_hr: 3, speed_ms: 6.9, direction_deg: 185}   # 06Z surface
+    - {t_hr: 4, speed_ms: 6.1, direction_deg: 191}   # 07Z surface
+    - {t_hr: 5, speed_ms: 6.3, direction_deg: 207}   # 08Z surface
+
+run:
+  duration_hr: 8                           # 10 pm -> 6 am
+  output_interval_min: 30
+  start_time_utc: "2026-08-25T03:00:00Z"   # 10 pm CDT. Label only.
+  local_time: {name: CDT, utc_offset_hr: -5}  # local-time labels on the wind table
+  timeout_s: 1800
+
+fuel:
+  dead_fuel_moisture: 0.03
+  # Applied to this case's fuel grid only (LANDFIRE data and fuel tables unchanged),
+  # in order. Same rules as the earlier *_noroads runs.
+  nonburnable_fill:
+    - codes: [93]            # NB3 agriculture -> GR2 grass (cured pasture/stubble in late Aug)
+      fill: 102
+    - codes: [91]            # NB1 urban/developed: only features < 90 m wide (roads)
+      max_width_m: 90        # wider areas (towns) stay non-burnable
+      fill: neighbors        # each road cell takes the most common fuel around it
+
+forefire:
+  perimeterResolution: 10
+  spatialIncrement: 3
+  propagationSpeedAdjustmentFactor: 0.6   # (the other sweeps use 0.2)
+  windReductionFactor: 0.4
+  minSpeed: 0.009

@@ -22,6 +22,7 @@ import json
 import math
 from pathlib import Path
 
+import numpy as np
 import pyproj
 import rasterio
 
@@ -101,6 +102,81 @@ def resolve_ignition(cfg, domain):
             f"ignition ({x:.0f} m, {y:.0f} m) is outside the domain "
             f"(0..{domain['Lx']:.0f} m, 0..{domain['Ly']:.0f} m)")
     return x, y, lon, lat
+
+
+def read_perimeter_lonlat(path):
+    """Outer ring of the ONE polygon in a GeoJSON file (FeatureCollection,
+    Feature or bare geometry; Polygon or single-part MultiPolygon), as
+    (lon, lat) arrays without the closing point."""
+    gj = json.loads(Path(path).read_text())
+    if gj.get("type") == "FeatureCollection":
+        geoms = [f["geometry"] for f in gj["features"]]
+    elif gj.get("type") == "Feature":
+        geoms = [gj["geometry"]]
+    else:
+        geoms = [gj]
+    polys = []
+    for g in geoms:
+        if g["type"] == "Polygon":
+            polys.append(g["coordinates"])
+        elif g["type"] == "MultiPolygon":
+            polys.extend(g["coordinates"])
+    if len(polys) != 1:
+        raise ValueError(f"{path}: expected exactly one polygon, found {len(polys)}. "
+                         "A starting perimeter must be one connected fire.")
+    ring = np.array(polys[0][0], dtype=float)[:, :2]   # outer ring; holes are ignored
+    if np.allclose(ring[0], ring[-1]):
+        ring = ring[:-1]
+    if len(ring) < 3:
+        raise ValueError(f"{path}: the polygon needs at least 3 distinct points")
+    return ring[:, 0], ring[:, 1]
+
+
+def signed_area_m2(xy):
+    """Shoelace area; > 0 for a counter-clockwise ring (x east, y north)."""
+    x, y = xy[:, 0], xy[:, 1]
+    return 0.5 * float(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
+
+
+def resample_ring(xy, spacing_m):
+    """Evenly spaced points (about spacing_m apart) along a closed ring."""
+    closed = np.vstack([xy, xy[:1]])
+    seg = np.hypot(*np.diff(closed, axis=0).T)
+    s = np.concatenate([[0], np.cumsum(seg)])
+    n = max(8, int(round(s[-1] / spacing_m)))
+    t = np.arange(n) * s[-1] / n
+    return np.column_stack([np.interp(t, s, closed[:, 0]), np.interp(t, s, closed[:, 1])])
+
+
+def resolve_perimeter(cfg, domain):
+    """Starting fire front for `ignition.perimeter`, as an (n, 2) array of
+    LOCAL meters: evenly spaced (2 x perimeterResolution, as in ForeFire's own
+    examples), CLOCKWISE, not closed. ForeFire needs clockwise order: a
+    counter-clockwise front spreads inward and collapses (tested on the
+    bundled example). Raises ValueError if any point is outside the domain."""
+    lon, lat = read_perimeter_lonlat(cfg["ignition"]["perimeter"])
+    x, y = lonlat_to_local(domain, lon, lat)
+    xy = np.column_stack([x, y])
+    outside = ~((xy[:, 0] > 0) & (xy[:, 0] < domain["Lx"]) & (xy[:, 1] > 0) & (xy[:, 1] < domain["Ly"]))
+    if outside.any():
+        dist = np.maximum.reduce([-xy[:, 0], xy[:, 0] - domain["Lx"], -xy[:, 1], xy[:, 1] - domain["Ly"]])
+        raise ValueError(
+            f"{outside.sum()} of {len(xy)} perimeter points are outside the LANDFIRE domain "
+            f"(up to {dist.max() / 1000:.1f} km). Use a LANDFIRE area that contains the whole "
+            "perimeter.")
+    if signed_area_m2(xy) > 0:
+        xy = xy[::-1]
+    return resample_ring(xy, 2 * float(cfg["forefire"]["perimeterResolution"]))
+
+
+def downwind_point(xy, u, v):
+    """The point of a perimeter farthest downwind (the centroid of its
+    vertices if there is no wind). Used as the reference for head-run
+    distance and the domain-edge warning."""
+    speed = math.hypot(u, v)
+    if speed == 0:
+        return xy.mean(axis=0)
+    return xy[np.argmax(xy[:, 0] * u + xy[:, 1] * v)]
 
 
 def downwind_clearance_m(domain, x, y, u, v):

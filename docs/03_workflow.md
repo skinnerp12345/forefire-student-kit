@@ -51,10 +51,19 @@ ffkit-fetch --lat 35.10 --lon -104.03 --size-km 25 --email you@university.edu --
 | argument | meaning |
 |---|---|
 | `--lat`, `--lon` | centre of the area (west longitudes are negative) |
-| `--size-km` | side of the square area. 25 km suits 5-h runs in grass at ≤ 12 m/s winds |
+| `--size-km` | side of a square area. 25 km suits 5-h runs in grass at ≤ 12 m/s winds |
+| `--width-km`, `--height-km` | instead of `--size-km`: a rectangle, east–west × north–south (km). Up to 300 km per side; above 100 km a warning reminds you that building, running and plotting get slow |
+| `--synthetic CODE` | instead of downloading: flat terrain with one fuel code everywhere (e.g. 102 = GR2 grass), no email needed |
 | `--email` | required by the LANDFIRE service; used for nothing else |
 | `--tag` | short name; the data go to `data/landfire_<tag>/landfire_aoi.tif` |
 | `--fuel-version` | LANDFIRE fuel edition (default `LF2024`, matching the bundled data) |
+
+For a long, narrow fire, a rectangle saves a lot of cells over a square:
+```bash
+ffkit-fetch --lat 35.81 --lon -100.685 --width-km 150 --height-km 70 --email you@university.edu --tag smokehouse150x70
+```
+The box is built in UTM and then covered by a lon/lat request, so the file
+you get is slightly larger than asked (about 2–3 km on a 150 km box).
 
 The service queues the job. Expect 1–10 minutes; progress is printed every
 10 s. The GeoTIFF arrives in the local UTM zone at 30 m resolution with the
@@ -165,6 +174,33 @@ You should get `MATCH`. Exact numbers vary slightly between computers (see
 [07_outputs.md](07_outputs.md#comparing-runs)).
 
 ---
+
+## Sweeps: many runs that differ only in wind
+
+`python -m ffkit.sweep SWEEP.yaml` (or `ffkit-sweep SWEEP.yaml` after
+re-running `pip install -e .`) runs one base config many times, blending two
+wind schedules:
+
+    wind(t) = low(t) + alpha * (high(t) - low(t))     (in u and v)
+
+for each `alpha` in the sweep file, several runs at a time. Runs go into
+`cases/<sweep_name>/<alpha_...>/` (via `case_group`), their generated configs
+into `cases/<sweep_name>/_configs/`, and each run's console output into its
+`log.txt`. If the sweep file has `targets` (an observed size in acres and/or
+an observed perimeter at the END of the run), every run is scored and the
+results go to `cases/<sweep_name>/sweep_results.csv` and
+`sweep_results.png`.
+
+Every sweep also writes the wind each run was given:
+`sweep_winds.csv` (every 30 min, every alpha: speed in m/s and kt, direction,
+and whether that time is a schedule entry, blended between entries, or held),
+an hourly table in the terminal, and `sweep_winds.png` (speed and direction
+through the run, one line per alpha). Each run's map has a table of its
+hourly wind at the bottom.
+
+`python -m ffkit.sweep SWEEP.yaml --report-only` rebuilds all of these, and
+the maps, from finished runs without running ForeFire again. The full description of the sweep file is at the top
+of `ffkit/sweep.py`; `config/ross_fire/ross_8h_alpha_sweep.yaml` is an example.
 
 ## Recipes
 
